@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>펫트립 (PET TRIP)</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <style>
+        @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+
+        :root {
+            --primary: #A8E6A3; 
+            --bg-color: #F4F6F8;
+            --text-dark: #2D3748;
+            --text-light: #718096;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Pretendard', sans-serif; }
+        body { background-color: #333; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        
+        #app-container {
+            /* 👇 너비와 높이를 화면 비율(vh/vw)에 맞게 유연하게 수정 👇 */
+            width: 390px;
+            max-width: 100vw; 
+            height: 95vh;      /* 모니터 세로 높이의 95%만 차지하게 해서 안 잘림! */
+            max-height: 844px; /* 너무 커져서 이상해지지 않게 최대 높이 제한 */
+            
+            /* 👇 아래는 기존 코드 그대로 유지 👇 */
+            background-color: var(--bg-color);
+            border-radius: 40px; overflow: hidden;
+            position: relative;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.2);
+            border: 8px solid #111;
+        }
+
+        /* 스플래시 화면 */
+        #splash-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background-color: var(--primary); 
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            z-index: 9999; transition: opacity 0.5s ease;
+        }
+        #splash-screen h1 { color: #2E7D32; font-size: 36px; font-weight: 900; letter-spacing: 1px; margin-top: 15px;}
+        .logo-wrapper { 
+            width: 100px; height: 100px; background: white; border-radius: 30px;
+            display: flex; justify-content: center; align-items: center; font-size: 50px;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.1);
+        }
+
+        /* 상단 헤더 영역 */
+        .top-green-box {
+            position: absolute; top: 0; left: 0; width: 100%;
+            background-color: var(--primary);
+            padding: 45px 20px 25px;
+            border-bottom-left-radius: 30px; border-bottom-right-radius: 30px;
+            z-index: 10; box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+        }
+
+        .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+        .app-title { font-weight: 800; color: #1B5E20; display: flex; align-items: center; gap: 5px; background: rgba(255,255,255,0.7); padding: 5px 12px; border-radius: 20px;}
+        .menu-btn { background: white; border: none; width: 40px; height: 40px; border-radius: 50%; font-size: 20px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); cursor: pointer;}
+
+        .search-box {
+            background: white; width: 100%; padding: 13px 20px; border-radius: 30px;
+            display: flex; align-items: center; gap: 10px; margin-bottom: 20px;
+        }
+        .search-box input { border: none; outline: none; width: 100%; font-size: 15px; }
+
+        /* 카테고리 버튼 */
+        .categories { display: flex; justify-content: space-between; }
+        .cat-item {
+            background: white; width: 65px; height: 65px; border-radius: 20px;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.05); cursor: pointer; transition: all 0.2s;
+            border: 2px solid transparent;
+        }
+        .cat-item.active { border-color: #2E7D32; background-color: #E8F5E9; transform: translateY(-3px); }
+        .cat-item span { font-size: 24px; margin-bottom: 4px; }
+        .cat-item small { font-size: 11px; font-weight: 600; color: var(--text-dark); }
+
+        /* 지도 및 마커 */
+        #map { width: 100%; height: 100%; position: absolute; top: 0; left: 0; z-index: 1; }
+
+        .marker-wrapper {
+            position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
+        }
+        .custom-marker {
+            background: white; border-radius: 50px; padding: 6px 12px;
+            font-weight: bold; font-size: 13px; color: var(--text-dark);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.2); border: 2px solid white;
+            display: flex; align-items: center; gap: 5px; 
+            white-space: nowrap; width: max-content; /* 글자 크기에 맞춰 자동 조절 */
+            transition: all 0.2s; transform-origin: bottom center;
+        }
+        .custom-marker.active { border-color: #2E7D32; transform: scale(1.15); color: #1B5E20;}
+
+        /* 바텀 시트 */
+        .bottom-sheet {
+            position: absolute; bottom: 0; left: 0; width: 100%;
+            background: white; border-top-left-radius: 30px; border-top-right-radius: 30px;
+            padding: 20px; z-index: 20; box-shadow: 0 -10px 30px rgba(0,0,0,0.1);
+            transform: translateY(110%); transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            max-height: 80%; overflow-y: auto;
+        }
+        .bottom-sheet.open { transform: translateY(0); }
+        .drag-handle { width: 40px; height: 5px; background: #E2E8F0; border-radius: 5px; margin: 0 auto 20px; }
+        
+        .place-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 15px; }
+        .place-title { font-size: 22px; font-weight: 800; color: var(--text-dark); margin-bottom: 5px; }
+        .place-address { font-size: 13px; color: var(--text-light); line-height: 1.4; }
+        .place-img { width: 80px; height: 80px; border-radius: 20px; background-size: cover; background-position: center; }
+        .badge { display: inline-block; background: #E8F5E9; color: #2E7D32; padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: 700; margin-bottom: 10px; }
+
+        .action-row { display: flex; gap: 10px; margin-bottom: 20px; }
+        .btn { flex: 1; padding: 12px; border-radius: 15px; border: none; font-weight: 700; font-size: 14px; cursor: pointer; transition: 0.2s; }
+        .btn-primary { background: var(--primary); color: #1B5E20; }
+        .btn-outline { background: white; border: 1px solid #E2E8F0; color: var(--text-dark); }
+        
+        .review-section { display: none; border-top: 1px solid #F0F4F8; padding-top: 20px; animation: fadeIn 0.3s; }
+        .review-section.show { display: block; }
+        .review-title { font-size: 15px; font-weight: 800; margin-bottom: 10px; color: var(--text-dark); }
+        .review-card { background: #F8FAFC; padding: 15px; border-radius: 15px; font-size: 13px; color: #4A5568; margin-bottom: 10px; line-height: 1.5; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* --- 내 관심 장소 페이지 (메뉴) --- */
+        .favorites-page {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background-color: var(--bg-color); z-index: 30;
+            transform: translateX(100%); transition: transform 0.3s ease;
+            display: flex; flex-direction: column;
+        }
+        .favorites-page.open { transform: translateX(0); }
+        .fav-header {
+            background-color: var(--primary); padding: 45px 20px 20px;
+            display: flex; align-items: center; gap: 15px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.05);
+        }
+        .back-btn { background: none; border: none; font-size: 24px; cursor: pointer; color: #1B5E20; }
+        .fav-title { font-size: 20px; font-weight: 800; color: #1B5E20; }
+        
+        .fav-list { padding: 20px; overflow-y: auto; flex: 1; }
+        .fav-item {
+            background: white; padding: 15px; border-radius: 20px; margin-bottom: 15px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.05); display: flex; gap: 15px; align-items: center;
+            cursor: pointer;
+        }
+        .fav-item-img { width: 70px; height: 70px; border-radius: 15px; background-size: cover; background-position: center; }
+        .fav-item-info { flex: 1; }
+        .fav-item-title { font-size: 16px; font-weight: bold; color: var(--text-dark); margin-bottom: 5px; }
+        .fav-item-cat { font-size: 12px; color: var(--text-light); }
+        .fav-item-arrow { font-size: 20px; color: #CBD5E0; }
+.custom-marker img { 
+    width: 20px; 
+    height: 20px; 
+    object-fit: contain; 
+}
+    </style>
+</head>
+<body>
+
+<div id="app-container">
+    <div id="splash-screen">
+            <img src="./logo1.png">
+    </div>
+
+    <div class="top-green-box">
+        <div class="top-bar">
+            <img src="logo2.png" alt="">
+            <button class="menu-btn" onclick="openFavorites()">☰</button>
+        </div>
+        
+        <div class="search-box">
+            <span>🔍</span>
+            <input type="text" placeholder="장소를 검색하세요...">
+        </div>
+
+        <div class="categories">
+            <div class="cat-item" onclick="filterCategory('동물 병원', this)"><img src="./hospital.png" alt=""></div>
+            <div class="cat-item" onclick="filterCategory('애견 미용', this)"><img src="./haircut.png" alt=""></div>
+            <div class="cat-item" onclick="filterCategory('공원', this)"><img src="./field.png" alt=""></div>
+            <div class="cat-item" onclick="filterCategory('관광지', this)"><img src="trip.png" alt=""></div>
+        </div>
+    </div>
+
+    <div id="map"></div>
+
+    <div class="bottom-sheet" id="bottom-sheet">
+        <div class="drag-handle" onclick="closeSheet()"></div>
+        <div class="place-header">
+            <div>
+                <span class="badge" id="sheet-badge">카테고리</span>
+                <div class="place-title" id="sheet-title">장소명</div>
+                <div class="place-address" id="sheet-address">주소</div>
+            </div>
+            <div class="place-img" id="sheet-img"></div>
+        </div>
+        <div class="action-row">
+            <button class="btn btn-primary" id="btn-detail">자세히 보기</button>
+            <button class="btn btn-outline" id="btn-fav">💚 관심 추가</button>
+        </div>
+        <div class="review-section" id="review-section">
+            <div class="review-title">펫트립 사용자의 리뷰</div>
+            <div class="review-card" style="text-align: center; color: #A0AEC0;">아직 리뷰가 없습니다.<br>첫 번째 리뷰를 남겨보세요!</div>
+            <div class="review-title" style="margin-top: 20px;">다른 플랫폼 사용자의 리뷰</div>
+            <div class="review-card" id="sheet-review">리뷰 내용</div>
+        </div>
+    </div>
+
+    <div class="favorites-page" id="favorites-page">
+        <div class="fav-header">
+            <button class="back-btn" onclick="closeFavorites()">⬅</button>
+            <div class="fav-title">내 관심 장소</div>
+        </div>
+        <div class="fav-list" id="fav-list">
+            </div>
+    </div>
+
+</div>
+
+<script>
+    const placesData = [
+        { id: 1, name: '아띠펫살롱', category: '애견 미용', lat: 37.3878, lng: 127.1089, emoji: 'haircut.png', info: '경기 성남시 분당구 판교대장로5길 20 상가\n031-123-4567', img: 'https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?auto=format&fit=crop&q=80&w=150', review: '이제 두번째 미용이라 아이도 잘 안따라주고 힘드셨을텐데 너무 이쁘게 잘 해주셔서 대만족입니다.' },
+        { id: 2, name: '아름동물병원', category: '동물 병원', lat: 37.3892, lng: 127.1118, emoji: 'hospital.png', info: '경기 성남시 분당구 성남대로779번길 52\n031-706-7595', img: 'https://images.unsplash.com/photo-1583337130417-3346a1be7dee?auto=format&fit=crop&q=80&w=150', review: '원장님이 과잉진료 없이 딱 필요한 부분만 설명해주셔서 너무 믿음이 갑니다.' },
+        { id: 3, name: '탄천 반려견 놀이터', category: '공원', lat: 37.3850, lng: 127.1140, emoji: 'field.png', info: '경기 성남시 분당구 정자동 탄천 둔치\n대형견/소형견 분리 운영', img: 'https://images.unsplash.com/photo-1545529468-42764ef8c85f?auto=format&fit=crop&q=80&w=150', review: '주차도 편하고 아이들이 뛰어놀기 너무 좋아요. 펜스도 튼튼합니다.' },
+        { id: 4, name: '판교 펫파크 투어', category: '관광지', lat: 37.3915, lng: 127.1050, emoji: 'trip.png', info: '경기 성남시 분당구 대왕판교로\n사전 예약 필수 관광 패키지', img: 'https://images.unsplash.com/photo-1537151608804-ea6f1120025f?auto=format&fit=crop&q=80&w=150', review: '다양한 포토존이 있어서 강아지 인생샷 많이 건졌어요!' }
+    ];
+
+    let map;
+    let mapMarkers = []; 
+    let activeCategory = 'all';
+    
+    // 현재 선택된 장소와 관심 장소 목록을 관리할 변수
+    let currentSelectedPlace = null;
+    let myFavorites = [];
+
+    window.onload = () => {
+        setTimeout(() => {
+            const splash = document.getElementById('splash-screen');
+            splash.style.opacity = '0';
+            setTimeout(() => {
+                splash.style.display = 'none';
+                initMap();
+            }, 500);
+        }, 1500);
+    };
+
+    function initMap() {
+        const centerLat = 37.3880;
+        const centerLng = 127.1105;
+        
+        map = L.map('map', { zoomControl: false }).setView([centerLat, centerLng], 15);
+
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap', maxZoom: 18
+        }).addTo(map);
+
+        placesData.forEach(place => {
+        // 👇 이 부분의 HTML 구조만 <img> 태그를 쓰도록 살짝 바꿔줍니다 👇
+        const markerHtml = `
+            <div class="marker-wrapper">
+                <div class="custom-marker" id="marker-${place.id}">
+                    <img src="./${place.emoji}" alt="아이콘"> ${place.name}
+                </div>
+            </div>
+        `;
+        
+        // iconSize를 [0, 0]으로 두어 CSS에서 크기를 통제하도록 함
+        const customIcon = L.divIcon({
+            className: '', html: markerHtml, iconSize: [0, 0], iconAnchor: [0, 0]
+        });
+
+            const marker = L.marker([place.lat, place.lng], {icon: customIcon}).addTo(map);
+            
+            marker.on('click', () => {
+                openSheet(place);
+                map.flyTo([place.lat - 0.002, place.lng], 16, { duration: 0.5 });
+                
+                // 클릭된 마커 z-index를 최상단으로
+                mapMarkers.forEach(m => m.markerObj.setZIndexOffset(0));
+                marker.setZIndexOffset(1000);
+
+                document.querySelectorAll('.custom-marker').forEach(m => m.classList.remove('active'));
+                document.getElementById(`marker-${place.id}`).classList.add('active');
+            });
+
+            mapMarkers.push({ markerObj: marker, category: place.category });
+        });
+    }
+
+    function filterCategory(categoryName, element) {
+        closeSheet();
+        if (activeCategory === categoryName) {
+            activeCategory = 'all';
+            document.querySelectorAll('.cat-item').forEach(el => el.classList.remove('active'));
+        } else {
+            activeCategory = categoryName;
+            document.querySelectorAll('.cat-item').forEach(el => el.classList.remove('active'));
+            element.classList.add('active');
+        }
+
+        mapMarkers.forEach(item => {
+            if (activeCategory === 'all' || item.category === activeCategory) {
+                if (!map.hasLayer(item.markerObj)) item.markerObj.addTo(map);
+            } else {
+                if (map.hasLayer(item.markerObj)) map.removeLayer(item.markerObj);
+            }
+        });
+    }
+
+    // --- 바텀 시트 및 관심 장소 기능 ---
+    const bottomSheet = document.getElementById('bottom-sheet');
+    const reviewSection = document.getElementById('review-section');
+    const btnDetail = document.getElementById('btn-detail');
+    const btnFav = document.getElementById('btn-fav');
+
+    function openSheet(place) {
+        currentSelectedPlace = place; // 현재 장소 기억
+        document.getElementById('sheet-badge').innerText = place.category;
+        document.getElementById('sheet-title').innerText = place.name;
+        document.getElementById('sheet-address').innerText = place.info;
+        document.getElementById('sheet-img').style.backgroundImage = `url('${place.img}')`;
+        document.getElementById('sheet-review').innerText = `"${place.review}"`;
+
+        reviewSection.classList.remove('show');
+        btnDetail.style.display = 'block';
+
+        // 관심 장소 등록 여부에 따라 버튼 상태 변경
+        if(myFavorites.find(p => p.id === place.id)) {
+            setFavButtonState(true);
+        } else {
+            setFavButtonState(false);
+        }
+
+        bottomSheet.classList.add('open');
+    }
+
+    function closeSheet() {
+        bottomSheet.classList.remove('open');
+        document.querySelectorAll('.custom-marker').forEach(m => m.classList.remove('active'));
+    }
+
+    btnDetail.addEventListener('click', () => {
+        reviewSection.classList.add('show');
+        btnDetail.style.display = 'none';
+    });
+
+    // 관심 장소 추가/해제 버튼 클릭 이벤트
+    btnFav.addEventListener('click', function() {
+        const index = myFavorites.findIndex(p => p.id === currentSelectedPlace.id);
+        if (index > -1) { // 이미 있으면 제거
+            myFavorites.splice(index, 1);
+            setFavButtonState(false);
+        } else { // 없으면 추가
+            myFavorites.push(currentSelectedPlace);
+            setFavButtonState(true);
+        }
+    });
+
+    function setFavButtonState(isFav) {
+        if(isFav) {
+            btnFav.innerText = '❤️ 관심 저장됨';
+            btnFav.style.background = '#FFF5F5';
+            btnFav.style.color = '#E53E3E';
+            btnFav.style.borderColor = '#FEB2B2';
+        } else {
+            btnFav.innerText = '💚 관심 추가';
+            btnFav.style.background = 'white';
+            btnFav.style.color = 'var(--text-dark)';
+            btnFav.style.borderColor = '#E2E8F0';
+        }
+    }
+
+    // --- 메뉴 (내 관심 장소 페이지) 제어 ---
+    function openFavorites() {
+        renderFavoritesList();
+        document.getElementById('favorites-page').classList.add('open');
+    }
+
+    function closeFavorites() {
+        document.getElementById('favorites-page').classList.remove('open');
+    }
+
+    function renderFavoritesList() {
+        const listContainer = document.getElementById('fav-list');
+        listContainer.innerHTML = ''; // 초기화
+
+        if(myFavorites.length === 0) {
+            listContainer.innerHTML = `
+                <div style="text-align:center; color:#A0AEC0; margin-top: 50px;">
+                    아직 추가된 관심 장소가 없습니다.<br>지도에서 마음에 드는 곳을 추가해 보세요!
+                </div>
+            `;
+            return;
+        }
+
+        // 배열에 있는 데이터로 리스트 생성
+       myFavorites.forEach(place => {
+        const item = document.createElement('div');
+        item.className = 'fav-item';
+        item.onclick = () => moveToPlaceFromFav(place);
+        
+        // 👇 이 부분의 HTML 구조를 살짝 바꿔줍니다! 👇
+        item.innerHTML = `
+            <div class="fav-item-img" style="background-image: url('${place.img}')"></div>
+            <div class="fav-item-info">
+                <div class="fav-item-title">${place.name}</div>
+                <div class="fav-item-cat" style="display: flex; align-items: center; gap: 4px;">
+                    <img src="./${place.emoji}" style="width: 14px; height: 14px; object-fit: contain;"> 
+                    ${place.category}
+                </div>
+            </div>
+            <div class="fav-item-arrow">›</div>
+        `;
+        listContainer.appendChild(item);
+    });
+}
+    function moveToPlaceFromFav(place) {
+        closeFavorites(); // 메뉴 닫기
+        openSheet(place); // 바텀 시트 열기
+        map.flyTo([place.lat - 0.002, place.lng], 16, { duration: 0.5 }); // 지도로 이동
+        
+        // 해당 마커 활성화 처리
+        document.querySelectorAll('.custom-marker').forEach(m => m.classList.remove('active'));
+        document.getElementById(`marker-${place.id}`).classList.add('active');
+    }
+
+</script>
+
+</body>
+</html>
